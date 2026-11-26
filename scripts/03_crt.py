@@ -19,6 +19,12 @@ scene = bpy.context.scene
 TV_SCALE = 0.85
 TV_ROTATION = 15
 TV_POSITION = (5.8, -2.65, 1.8)
+SCREEN_WIDTH = 1.80
+SCREEN_HEIGHT = 1.36
+SCREEN_RADIUS = 0.12
+SCREEN_CURVATURE = 0.085
+SCREEN_RESOLUTION = 48
+SCREEN_POSITION = (-0.20, 0.08, 0.94)
 
 # Collezione dedicata
 collection = bpy.data.collections.new("CRT_Television")
@@ -61,8 +67,17 @@ metal = material(
 )
 
 glass = material(
-    "CRT_Glass", (0.035, 0.055, 0.045), 0.15, 0.18
+    "CRT_Glass",
+    (0.035, 0.045, 0.040),
+    0.0,
+    0.19
 )
+
+bsdf = glass.node_tree.nodes.get("Principled BSDF")
+
+bsdf.inputs["IOR"].default_value = 1.52
+bsdf.inputs["Coat Weight"].default_value = 0.35
+bsdf.inputs["Coat Roughness"].default_value = 0.12
 
 # Parallelepipedi arrotondati
 def rounded_box(name, location, dimensions, mat, bevel=0.05):
@@ -177,6 +192,113 @@ def hollow_bezel(name, location, mat):
     )
 
     return obj
+    
+def curved_screen(name, location, mat):
+
+    w = SCREEN_WIDTH / 2
+    h = SCREEN_HEIGHT / 2
+    r = SCREEN_RADIUS
+    n = SCREEN_RESOLUTION
+
+    vertices = []
+    faces = []
+    uv_coords = []
+
+    for j in range(n + 1):
+
+        v = j / n
+        ny = 2 * v - 1
+
+        for i in range(n + 1):
+
+            u = i / n
+            nx = 2 * u - 1
+
+            x = nx * w
+            y = ny * h
+
+            # Arrotondamento degli angoli
+            dx = max(abs(x) - (w - r), 0)
+            dy = max(abs(y) - (h - r), 0)
+
+            distance = math.sqrt(dx * dx + dy * dy)
+
+            if distance > r:
+
+                factor = r / distance
+
+                x = math.copysign(
+                    w - r + dx * factor, x
+                )
+
+                y = math.copysign(
+                    h - r + dy * factor, y
+                )
+
+            # Curvatura del cinescopio
+            z = SCREEN_CURVATURE * (
+                1 - 0.5 * (
+                    (x / w) ** 2 +
+                    (y / h) ** 2
+                )
+            )
+
+            vertices.append((x, y, z))
+
+            uv_coords.append((
+                (x / w + 1) / 2,
+                (y / h + 1) / 2
+            ))
+
+    # Costruzione delle facce
+    for j in range(n):
+
+        for i in range(n):
+
+            a = j * (n + 1) + i
+            b = a + 1
+            c = b + n + 1
+            d = a + n + 1
+
+            faces.append((a, b, c, d))
+
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+
+    # Coordinate UV per immagini e video
+    uv_layer = mesh.uv_layers.new(name="Screen_UV")
+
+    for polygon in mesh.polygons:
+
+        polygon.use_smooth = True
+
+        for loop_index in polygon.loop_indices:
+
+            vertex_index = mesh.loops[
+                loop_index
+            ].vertex_index
+
+            uv_layer.data[loop_index].uv = (
+                uv_coords[vertex_index]
+            )
+
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+
+    obj.parent = rig
+    obj.location = location
+    obj.data.materials.append(mat)
+
+    # Spessore del vetro
+    solidify = obj.modifiers.new(
+        "Glass thickness", "SOLIDIFY"
+    )
+
+    solidify.thickness = 0.025
+    solidify.offset = -1
+
+    return obj
 
 # Scocca
 rounded_box(
@@ -204,13 +326,12 @@ hollow_bezel(
 )
 
 # Superficie provvisoria dello schermo
-rounded_box(
+curved_screen(
     "CRT_Screen",
-    (-0.20, 0.08, 0.94),
-    (1.80, 1.36, 0.12),
-    glass,
-    0.055
+    SCREEN_POSITION,
+    glass
 )
+
 # Manopole
 KNOB_X = 1.07
 
