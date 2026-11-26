@@ -9,12 +9,12 @@ ROOT = os.path.dirname(
 
 # Parametri modificabili
 SEED = 82
-COLUMNS = 48
+COLUMNS = 72
 CHAR_SIZE = 0.23
-MIN_LENGTH = 8
-MAX_LENGTH = 24
-MIN_SPEED = 0.7
-MAX_SPEED = 2.0
+MIN_LENGTH = 10
+MAX_LENGTH = 28
+MIN_SPEED = 0.85
+MAX_SPEED = 2.4
 
 CHARACTERS = "0123456789abcdefABCDEF#$%&@/<>[]{}|+-_"
 
@@ -34,23 +34,48 @@ font = bpy.data.fonts.load(
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 )
 
-# Materiale nero
-material = bpy.data.materials.new("Terminal_Black")
-material.use_nodes = True
+# Materiali con differenti intensità
+materials = []
 
-nodes = material.node_tree.nodes
-nodes.clear()
+def linear(c):
+    if c <= 0.04045:
+        return c / 12.92
+    return ((c + 0.055) / 1.055) ** 2.4
 
-emission = nodes.new("ShaderNodeEmission")
-emission.inputs["Color"].default_value = (0, 0, 0, 1)
+tones = [
+    ("Terminal_Dark", 0.90),
+    ("Terminal_Medium", 0.65),
+    ("Terminal_Light", 0.35)
+]
 
-output = nodes.new("ShaderNodeOutputMaterial")
+for name, opacity in tones:
 
-material.node_tree.links.new(
-    emission.outputs[0],
-    output.inputs["Surface"]
-)
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
 
+    nodes = material.node_tree.nodes
+    nodes.clear()
+
+    emission = nodes.new("ShaderNodeEmission")
+
+    # Simulazione del nero semitrasparente
+    # sullo sfondo arancione
+    emission.inputs["Color"].default_value = (
+        linear(1.0 * (1 - opacity)),
+        linear((136 / 255) * (1 - opacity)),
+        0.0,
+        1.0
+    )
+
+    output = nodes.new("ShaderNodeOutputMaterial")
+
+    material.node_tree.links.new(
+        emission.outputs[0],
+        output.inputs["Surface"]
+    )
+
+    materials.append(material)
+    
 # Collezione dedicata
 collection = bpy.data.collections.new("Terminal_Rain")
 scene.collection.children.link(collection)
@@ -78,7 +103,13 @@ for i in range(COLUMNS):
     curve.size = CHAR_SIZE
     curve.space_line = 1.0
     curve.align_x = 'CENTER'
-    curve.materials.append(material)
+    curve.materials.append(
+    random.Random(SEED + i).choices(
+        materials,
+        weights=[45, 35, 20],
+        k=1
+    )[0]
+)
 
     obj = bpy.data.objects.new(
         f"Rain_Column_{i:02d}", curve
