@@ -73,7 +73,18 @@ def light_wall_graphic(character, release):
                  for slot in obj.material_slots if slot.material}
     for material in materials:
         material.use_nodes = True
-        shader = material.node_tree.nodes["Principled BSDF"]
+        tree = material.node_tree
+        shader = next((node for node in tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+        if shader is None:
+            output = next((node for node in tree.nodes
+                           if node.type == "OUTPUT_MATERIAL" and node.is_active_output), None)
+            if output is not None and output.inputs["Surface"].is_linked:
+                continue
+            if output is None:
+                output = tree.nodes.new("ShaderNodeOutputMaterial")
+            shader = tree.nodes.new("ShaderNodeBsdfPrincipled")
+            tree.links.new(shader.outputs[0], output.inputs["Surface"])
+            shader.inputs["Base Color"].default_value = material.diffuse_color
         color = shader.inputs["Base Color"]
         if material.name.startswith("Drux_VHS"):
             color.default_value = material.diffuse_color
