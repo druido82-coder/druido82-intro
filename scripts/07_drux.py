@@ -8,8 +8,8 @@ from mathutils import Matrix, Vector
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BLEND_PATH = ROOT / "blender" / "06_drux.blend"
-RENDER_PATH = ROOT / "renders" / "drux_test.png"
+BLEND_PATH = ROOT / "blender" / "07_drux.blend"
+RENDER_PATH = ROOT / "renders" / "drux_sleepy_test.png"
 BODY_CENTER = (0, 0.93, 0)
 BODY_RADII = (0.74, 0.82, 0.55)
 
@@ -127,12 +127,53 @@ def area_light(collection, name, position, power, size, color):
     target(light, (0, 1.15, 0))
 
 
+def upper_eyelid(eye, side, mat, tilt, opening):
+    """Cover the upper part of the eye with a curved lid."""
+    columns, rings = 48, 12
+    radius_x, radius_y, radius_z = 0.152, 0.192, 0.138
+    vertices = []
+    for ring in range(rings):
+        latitude = opening + (pi / 2 - opening) * ring / rings
+        for column in range(columns):
+            angle = 2 * pi * column / columns
+            vertices.append((
+                radius_x * cos(latitude) * cos(angle),
+                radius_y * sin(latitude),
+                radius_z * cos(latitude) * sin(angle),
+            ))
+
+    pole = len(vertices)
+    vertices.append((0, radius_y, 0))
+    faces = []
+    for ring in range(rings - 1):
+        for column in range(columns):
+            first = ring * columns + column
+            following = ring * columns + (column + 1) % columns
+            faces.append((first, first + columns, following + columns, following))
+    for column in range(columns):
+        start = (rings - 1) * columns
+        faces.append((start + column, pole, start + (column + 1) % columns))
+
+    mesh = bpy.data.meshes.new(f"Drux_Upper_Lid_Mesh_{side}")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    lid = bpy.data.objects.new(f"Drux_Upper_Lid_{side}", mesh)
+    bpy.context.collection.objects.link(lid)
+    lid.location = eye.location
+    lid.rotation_euler.z = tilt
+    lid.parent = eye
+    mesh.materials.append(mat)
+    for face in mesh.polygons:
+        face.use_smooth = True
+
+
 def build_character(root):
     charcoal = material("Drux_Charcoal", (0.025, 0.032, 0.043))
     cream = material("Drux_Cream", (0.92, 0.82, 0.66))
     amber = material("Drux_Amber", (0.83, 0.32, 0.032))
     beak_shadow = material("Drux_Beak_Shadow", (0.53, 0.14, 0.018))
     white = material("Drux_Eye_White", (0.92, 0.94, 0.96), 0.38)
+    lid_mat = material("Drux_Eyelid", (0.57, 0.48, 0.38))
     iris = material("Drux_Iris", (0.10, 0.19, 0.15), 0.32)
     pupil = material("Drux_Pupil", (0.009, 0.012, 0.015), 0.25)
     shirt = material("Drux_Shirt_Teal", (0.025, 0.24, 0.24), 0.8)
@@ -146,19 +187,21 @@ def build_character(root):
 
     for side, sign in (("L", 1), ("R", -1)):
         x = sign * 0.19
+        tilt = sign * 0.06
         eye = ellipsoid(f"Drux_Eye_{side}", (x, 1.74, 0.49),
-                        (0.15, 0.19, 0.09), white, sign * 0.10)
+                        (0.15, 0.19, 0.09), white, tilt)
         eye.parent = head
-        ellipsoid(f"Drux_Iris_{side}", (x + 0.021, 1.747, 0.567),
+        upper_eyelid(eye, side, lid_mat, tilt, 0.05 + sign * 0.035)
+        ellipsoid(f"Drux_Iris_{side}", (x + 0.021, 1.708, 0.567),
                   (0.081, 0.105, 0.033), iris).parent = eye
-        ellipsoid(f"Drux_Pupil_{side}", (x + 0.023, 1.752, 0.593),
+        ellipsoid(f"Drux_Pupil_{side}", (x + 0.023, 1.713, 0.593),
                   (0.046, 0.065, 0.018), pupil).parent = eye
-        ellipsoid(f"Drux_Eye_Glint_{side}", (x + 0.008, 1.782, 0.607),
+        ellipsoid(f"Drux_Eye_Glint_{side}", (x + 0.008, 1.734, 0.607),
                   (0.021, 0.024, 0.009), white).parent = eye
-        ellipsoid(f"Drux_Wing_{side}", (sign * 0.68, 0.99, 0),
-                  (0.195, 0.49, 0.20), charcoal, sign * 0.32).parent = body
-        ellipsoid(f"Drux_Sleeve_{side}", (sign * 0.63, 1.25, 0.012),
-                  (0.207, 0.235, 0.225), shirt, sign * 0.32).parent = body
+        ellipsoid(f"Drux_Wing_{side}", (sign * 0.63, 0.95, 0),
+                  (0.18, 0.45, 0.20), charcoal, sign * 0.22).parent = body
+        ellipsoid(f"Drux_Sleeve_{side}", (sign * 0.58, 1.20, 0.012),
+                  (0.165, 0.205, 0.215), shirt, sign * 0.22).parent = body
         ellipsoid(f"Drux_Foot_{side}", (sign * 0.31, 0.12, 0.22),
                   (0.24, 0.12, 0.34), amber).parent = root
 
