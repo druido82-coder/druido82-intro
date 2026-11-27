@@ -173,8 +173,26 @@ def animate(scene, character):
     seated_y = root.location.y + (floor_y - low)
     key_pose(root, land, (start.x + 0.40, seated_y, 1.72),
              (SIZE * 1.06, SIZE * 0.86, SIZE), -31)
-    key_pose(root, land + 5, (start.x + 0.42, seated_y + 0.075, 1.78), full, -24)
-    key_pose(root, land + 12, (start.x + 0.43, seated_y + 0.025, 1.80), full, -25)
+    # A short hop rotates Drux upright. At the end, his feet take the weight.
+    for foot in feet:
+        foot.location -= Vector((0, 0.18, 0.38))
+        foot.keyframe_insert(data_path="location", frame=land + 9)
+    # Compress on contact, then let the body settle over the planted feet.
+    landing_scale = {9: 0.96, 11: 0.82, 13: 0.90, 16: 1.0}
+    for step in (*range(1, 9), *landing_scale):
+        progress = min(step / 9, 1)
+        point = Vector((start.x + 0.40 + 0.18 * progress, floor_y,
+                        1.72 + 0.27 * progress))
+        squash = landing_scale.get(step, 1.0)
+        scale = (SIZE, SIZE * squash, SIZE)
+        frame = land + step
+        angle = -31 * (1 - progress)
+        key_pose(root, frame, point, scale, angle)
+        scene.frame_set(frame)
+        low = min((part.matrix_world @ vertex.co).y
+                  for part in (body, *feet) for vertex in part.data.vertices)
+        point.y += floor_y - low + 0.13 * 4 * progress * (1 - progress)
+        key_pose(root, frame, point, scale, angle)
     scene.frame_end = land + 23
     return column.name, release, land
 
@@ -200,7 +218,8 @@ def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if "--stills" in args:
         for name, frame in (("flat", release - 22), ("wall", release + 5),
-                            ("fall", release + 12), ("landing", land)):
+                            ("fall", release + 12), ("landing", land),
+                            ("upright", land + 12)):
             scene.frame_set(frame)
             scene.render.filepath = str(RENDERS / f"drux_entry_{name}.png")
             bpy.ops.render.render(write_still=True)

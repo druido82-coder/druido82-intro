@@ -20,8 +20,7 @@ def key(owner, channel, frame, value):
     owner.keyframe_insert(data_path=channel, frame=frame)
 
 
-def recover(scene, objects, impact, floor):
-    root = objects["Drux_Root"]
+def recover(scene, objects, impact):
     head = objects["Drux_Head"]
     jaw = objects["Drux_Beak_Lower"]
     scene.frame_set(impact - 1)
@@ -35,24 +34,10 @@ def recover(scene, objects, impact, floor):
             key(lid, "location", frame, rest + Vector((0, lift, 0)))
     for offset, drop in ((-1, 0), (2, 0.065), (10, 0.065), (17, 0)):
         key(jaw, "location", impact + offset, jaw_rest - Vector((0, drop, 0)))
-    for offset, yaw in ((9, 0), (13, -19), (17, 18), (21, -13), (25, 8), (29, 0)):
+    for offset, yaw in ((6, 0), (11, -19), (16, 18), (21, -13), (25, 8), (29, 0)):
         key(head, "rotation_euler", impact + offset, (0, radians(yaw), radians(yaw * 0.25)))
 
-    start = impact + 30
-    scene.frame_set(start)
-    seated = root.location.copy()
-    key(root, "location", start, seated)
-    key(root, "rotation_euler", start, root.rotation_euler.copy())
-    for offset, tilt, forward, height in ((8, 16, 0.23, 0.015), (19, 0, 0.34, 0)):
-        key(root, "location", start + offset, (seated.x, floor + height, seated.z + forward))
-        key(root, "rotation_euler", start + offset, (radians(tilt), 0, 0))
-
-    for side in ("L", "R"):
-        foot = objects[f"Drux_Foot_{side}"]
-        key(foot, "location", start, foot.location.copy())
-        key(foot, "location", start + 8, (foot.location.x, 0.12, 0.36))
-        key(foot, "location", start + 19, (foot.location.x, 0.12, 0.22))
-    return start + 19
+    return impact + 29
 
 
 def walk_and_load(scene, objects, stand, floor):
@@ -305,7 +290,7 @@ def main():
     objects = bpy.data.objects
     impact = scene.frame_end - 23
     floor = min((objects["Floor_3D"].matrix_world @ v.co).y for v in objects["Floor_3D"].data.vertices)
-    stand = recover(scene, objects, impact, floor)
+    stand = recover(scene, objects, impact)
     approach, load, seated, front = walk_and_load(scene, objects, stand, floor)
     first, fade, finish = start_crt(scene, objects["CRT_Screen"], front, approach, load, video)
     for name, frame in (("Urto", impact), ("In piedi", stand), ("Verso il CRT", stand + 10), ("VHS", approach),
