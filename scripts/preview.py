@@ -8,9 +8,10 @@ ROOT = os.path.dirname(
 
 scene = bpy.context.scene
 
-# Rendering leggero
-scene.render.resolution_percentage = 50
-scene.eevee.taa_render_samples = 8
+# Rendering
+scene.render.resolution_percentage = 100
+scene.eevee.taa_render_samples = 64
+scene.render.ffmpeg.constant_rate_factor = 'HIGH'
 
 # Durata anteprima: 5 secondi
 scene.frame_start = 1
