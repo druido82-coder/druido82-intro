@@ -1,6 +1,7 @@
 """Continue the entry through recovery, VHS insertion and the CRT countdown."""
 
 import argparse
+import random
 import sys
 from math import pi, radians
 from pathlib import Path
@@ -278,6 +279,104 @@ def start_crt(scene, screen, front, approach, load, video):
     return first, fade, finish
 
 
+def animate_vhs(scene, objects, load):
+    """Keep the stopped counter steady except for its faulty segment."""
+    def strength(obj):
+        tree = obj.active_material.node_tree
+        tree.animation_data_clear()
+        return next(node for node in tree.nodes if node.type == "EMISSION").inputs["Strength"]
+
+    def switch(socket, frame, value):
+        socket.default_value = value
+        socket.keyframe_insert(data_path="default_value", frame=frame)
+
+    for name, before, after in (("Standby", 2.0, 0.015), ("Play", 0.015, 2.0)):
+        socket = strength(objects[f"VHS_LED_{name}"])
+        switch(socket, scene.frame_start, before)
+        switch(socket, load - 1, before)
+        switch(socket, load, after)
+
+    segments = ("abcdef", "bc", "abdeg", "abcdg", "bcfg",
+                "acdfg", "acdefg", "abc", "abcdefg", "abcdfg")
+    dead = ("af", "c", "bd", "eg")
+    rng = random.Random(82)
+    flicker = {
+        frame: 1.8 if rng.random() > 0.35 else 0.015
+        for frame in range(scene.frame_start, load, 6)
+    }
+    for digit in range(4):
+        for segment in "abcdefg":
+            socket = strength(objects[f"Counter_{digit}_{segment}"])
+            previous = None
+            for frame in range(scene.frame_start, scene.frame_end + 1):
+                count = max(0, (frame - load) // 6)
+                numeral = int(f"{count % 10000:04d}"[digit])
+                value = 0.015
+                if segment in segments[numeral] and segment not in dead[digit]:
+                    value = 0.25 if (digit, segment) == (1, "b") else 1.8
+                if (digit, segment) == (3, "c") and frame < load:
+                    flicker_frame = frame - (frame - scene.frame_start) % 6
+                    value = flicker[flicker_frame]
+                if value != previous:
+                    if previous is not None:
+                        switch(socket, frame - 1, previous)
+                    switch(socket, frame, value)
+                    previous = value
+
+
+def add_soundtrack(scene, impact, approach, load):
+    """Synthesize a mono soundtrack and align its cues with the animation."""
+    import wave
+
+    import numpy as np
+
+    rate = 44100
+    fps = scene.render.fps / scene.render.fps_base
+    rng = np.random.default_rng(82)
+    samples = round((scene.frame_end - scene.frame_start + 1) * rate / fps)
+
+    rain = rng.normal(0, 1, samples + 8)
+    rain = np.convolve(rain, np.ones(9) / 9, mode="valid")
+    mix = 0.035 * rain
+
+    def cue(frame, duration, envelope, signal):
+        start = round((frame - scene.frame_start) * rate / fps)
+        length = min(round(duration * rate), samples - start)
+        if length <= 0:
+            return
+        t = np.arange(length) / rate
+        # Give each transient a short attack to avoid a digital click.
+        attack = np.minimum(t / 0.0015, 1)
+        mix[start:start + length] += attack * envelope(t) * signal(t)
+
+    def noise(t):
+        return rng.uniform(-1, 1, t.size)
+
+    cue(impact, 0.28, lambda t: 0.42 * np.exp(-20 * t),
+        lambda t: 0.78 * np.sin(2 * np.pi * (82 * t - 70 * t * t)) + 0.22 * noise(t))
+    cue(approach, 0.12, lambda t: 0.11 * np.exp(-28 * t),
+        lambda t: noise(t) + 0.25 * np.sin(2 * np.pi * 390 * t))
+    cue(load - 5, 0.20, lambda t: 0.09 * np.sin(np.pi * t / 0.20),
+        lambda t: noise(t) * (0.75 + 0.25 * np.sin(2 * np.pi * 46 * t)))
+    cue(load, 0.10, lambda t: 0.28 * np.exp(-48 * t),
+        lambda t: 0.60 * noise(t) + 0.40 * np.sin(2 * np.pi * 310 * t))
+    for frame in (impact - 20, impact - 12, load + 6, load + 9):
+        cue(frame, 0.065, lambda t: 0.055 * np.exp(-62 * t), noise)
+
+    fade = min(round(0.15 * rate), samples // 2)
+    mix[:fade] *= np.linspace(0, 1, fade)
+    mix[-fade:] *= np.linspace(1, 0, fade)
+    path = RENDERS / "drux_soundtrack.wav"
+    with wave.open(str(path), "wb") as output:
+        output.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        output.writeframes((mix.clip(-1, 1) * 32767).astype("<i2").tobytes())
+
+    editor = scene.sequence_editor_create()
+    strips = editor.strips if hasattr(editor, "strips") else editor.sequences
+    strip = strips.new_sound("Drux · Suoni della scena", str(path), 1, scene.frame_start)
+    strip.sound.pack()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--stills", action="store_true")
@@ -293,11 +392,14 @@ def main():
     stand = recover(scene, objects, impact)
     approach, load, seated, front = walk_and_load(scene, objects, stand, floor)
     first, fade, finish = start_crt(scene, objects["CRT_Screen"], front, approach, load, video)
+    animate_vhs(scene, objects, load)
+    scene.timeline_markers.new("Cassetta inserita", frame=load)
     for name, frame in (("Urto", impact), ("In piedi", stand), ("Verso il CRT", stand + 10), ("VHS", approach),
                         ("Avvio CRT", load + 7), ("Seduto", seated), ("3", first), ("2", first + scene.render.fps),
                         ("1", first + 2 * scene.render.fps), ("Dissolvenza", fade)):
         scene.timeline_markers.new(name, frame=frame)
     RENDERS.mkdir(exist_ok=True)
+    add_soundtrack(scene, impact, approach, load)
     scene.frame_set(1)
     scene.render.filepath = str(RENDERS / "drux_play.png")
     bpy.context.preferences.filepaths.save_version = 0
@@ -313,6 +415,7 @@ def main():
         scene.render.image_settings.file_format = "FFMPEG"
         scene.render.ffmpeg.format = "MPEG4"
         scene.render.ffmpeg.codec = "H264"
+        scene.render.ffmpeg.audio_codec = "AAC"
         scene.render.filepath = str(RENDERS / "drux_play_")
         bpy.ops.render.render(animation=True)
 
